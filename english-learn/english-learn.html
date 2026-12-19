@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Flashcard Từ Vựng</title>
+<meta name="claude:search" content="Ứng dụng flashcard học từ vựng tiếng Anh: chạm vào thẻ để lật xem nghĩa, chọn mức độ nhớ (Lại/Khó/Tốt/Dễ) theo kiểu lặp lại ngắt quãng, cho phép nhập hàng loạt từ vựng từ file .txt. Dùng được offline, lưu tiến độ trên máy.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{
+  --bg:#fdf6e9; --card:#ffffff; --text:#1a1a2e; --accent:#003366; --accent2:#0057d9;
+  --meaning:#b30000; --border:#ddd; --btn-again:#e53935; --btn-hard:#fb8c00;
+  --btn-good:#43a047; --btn-easy:#1e88e5; --muted:#666;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15161c; --card:#22232c; --text:#eee; --accent:#8fd3ff; --accent2:#7ab8ff;
+    --meaning:#ff8a80; --border:#333; --muted:#aaa;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15161c; --card:#22232c; --text:#eee; --accent:#8fd3ff; --accent2:#7ab8ff;
+  --meaning:#ff8a80; --border:#333; --muted:#aaa;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;margin:0;}
+body{
+  background:var(--bg); color:var(--text); font-family:Arial,Helvetica,sans-serif;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+  display:flex; flex-direction:column; align-items:center;
+}
+.topbar{
+  width:100%; max-width:480px; display:flex; justify-content:space-between; align-items:center;
+  padding:10px 14px; gap:8px; flex-wrap:wrap;
+}
+.stats{font-size:13px; color:var(--muted);}
+.btn-small{
+  background:var(--accent2); color:#fff; border:none; border-radius:8px; padding:6px 10px;
+  font-size:13px; cursor:pointer;
+}
+input[type=file]{display:none;}
+.wrap{width:100%; max-width:480px; padding:10px 16px;}
+.card{
+  width:100%; max-width:420px; min-height:220px; background:var(--card); border:4px dashed var(--border);
+  border-radius:16px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  padding:24px; margin-top:10px; cursor:pointer; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,0.08);
+}
+.word{font-size:30px; font-weight:bold; color:var(--accent);}
+.pos{font-size:15px; font-style:italic; color:var(--accent2); margin-top:4px;}
+.meaning{font-size:24px; font-weight:bold; color:var(--meaning); margin-top:14px;}
+.hint{font-size:13px; color:var(--muted); margin-top:16px;}
+.grades{display:flex; gap:8px; width:100%; max-width:420px; margin-top:14px;}
+.grades button{
+  flex:1; border:none; border-radius:10px; padding:12px 4px; color:#fff; font-size:14px; cursor:pointer;
+}
+.g-again{background:var(--btn-again);} .g-hard{background:var(--btn-hard);}
+.g-good{background:var(--btn-good);} .g-easy{background:var(--btn-easy);}
+.empty{text-align:center; margin-top:60px; color:var(--muted); padding:0 20px;}
+.options{display:flex; flex-direction:column; gap:10px; width:100%; max-width:420px; margin-top:18px;}
+.opt{padding:13px 14px; border-radius:10px; border:1px solid var(--border); background:var(--card); cursor:pointer; text-align:left; font-size:16px; color:var(--text);}
+.opt.correct{background:#d4f7d4; border-color:#2e7d32; color:#102a10; font-weight:bold;}
+.opt.wrong{background:#fddede; border-color:#c62828; color:#3a0b0b; font-weight:bold;}
+.opt.disabled{pointer-events:none;}
+.importbox{
+  width:100%; max-width:420px; margin-top:16px; border:1px dashed var(--border); border-radius:12px;
+  padding:14px; font-size:13px; color:var(--muted); text-align:left;
+}
+#cardArea{
+    width: 100%;
+}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="stats" id="stats">Đang tải...</div>
+  <div style="display:flex; gap:6px;">
+    <button class="btn-small" id="modeBtn">Chế độ</button>
+    <label class="btn-small" for="fileInput">Nhập .txt</label>
+    <input type="file" id="fileInput" accept=".txt,.csv">
+  </div>
+</div>
+<div class="wrap">
+  <div id="cardArea"></div>
+  <div class="importbox">
+    Định dạng .txt mỗi dòng cách nhau bằng Tab:<br>
+    <b>từ&nbsp;&nbsp;loại_từ&nbsp;&nbsp;nghĩa</b> (3 cột)<br>
+    hoặc 5 cột <b>bảng stt từ loại_từ nghĩa</b> (file đã xuất trước đó). Dòng tiêu đề sẽ tự bỏ qua.
+  </div>
+</div>
+<script>
+const LS_DECK = 'fc_deck_v1', LS_PROG = 'fc_prog_v1';
+let deck = [], prog = {};
+
+function loadLS(key, fallback){
+  try{ const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
+  catch(e){ return fallback; }
+}
+function saveLS(key, val){
+  try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){}
+}
+
+const DEFAULT_DECK = [
+ ["merchandise","n","hàng hóa"],["exceptional","adj","xuất sắc, đặc biệt"],
+ ["resolve","v/n","giải quyết, quyết tâm"],["execute","v","thực hiện, thi hành"],
+ ["essential","adj","thiết yếu"],["numerous","adj","nhiều"],
+ ["shareholder","n","cổ đông"],["downturn","n","sự suy thoái"],
+ ["principal","adj/n","chính, chủ yếu"],["outline","v/n","phác thảo, nêu ý chính"],
+ ["appropriate","adj","phù hợp"],["insider","n","người trong cuộc"],
+ ["automate","v","tự động hóa"],["critical","adj","then chốt"],
+ ["supervisor","n","người giám sát"],["premises","n","cơ sở, khuôn viên"],
+ ["accommodate","v","đáp ứng, chứa được"],["thrilled","adj","vô cùng phấn khởi"],
+ ["warranty","n","giấy bảo hành"],["substantial","adj","đáng kể"]
+];
+
+function keyFor(w){ return w.toLowerCase().trim(); }
+
+function init(){
+  deck = loadLS(LS_DECK, null);
+  if(!deck){ deck = DEFAULT_DECK.map(d=>({word:d[0],pos:d[1],meaning:d[2]})); saveLS(LS_DECK, deck); }
+  prog = loadLS(LS_PROG, {});
+  render();
+}
+
+function dueCards(){
+  const now = Date.now();
+  return deck.filter(c => {
+    const p = prog[keyFor(c.word)];
+    return !p || p.due <= now;
+  });
+}
+
+let current = null, flipped = false;
+let mode = loadLS('fc_mode_v1', 'quiz'); // 'quiz' or 'flip'
+
+function toggleMode(){
+  mode = mode === 'quiz' ? 'flip' : 'quiz';
+  saveLS('fc_mode_v1', mode);
+  flipped = false; selectedIdx = -1;
+  render();
+}
+document.getElementById('modeBtn').onclick = toggleMode;
+
+function pickCard(){
+  const due = dueCards();
+  if(due.length === 0) return null;
+  return due[Math.floor(Math.random()*due.length)];
+}
+
+function render(){
+  const area = document.getElementById('cardArea');
+  const due = dueCards();
+  document.getElementById('stats').textContent =
+    `Tổng: ${deck.length} · Cần ôn: ${due.length}`;
+  if(due.length === 0){
+    area.innerHTML = '<div class="empty">Không còn thẻ nào đến hạn ôn.<br>Quay lại sau hoặc nhập thêm từ vựng.</div>';
+    current = null;
+    return;
+  }
+  if(!current || !due.includes(current)){
+    current = pickCard();
+    flipped = false;
+    selectedIdx = -1;
+  }
+  const header = `<div class="word">${esc(current.word)} (${esc(current.pos||'')})</div>`;
+  document.getElementById('stats').textContent += ` · ${mode === 'quiz' ? 'Trắc nghiệm' : 'Lật thẻ'}`;
+
+  if(mode === 'quiz'){
+    if(!flipped) currentOptions = buildOptions(current);
+    const optsHtml = currentOptions.map((opt,i)=>{
+      let cls = 'opt';
+      if(flipped){
+        if(opt === current.meaning) cls += ' correct';
+        else if(i === selectedIdx) cls += ' wrong';
+        cls += ' disabled';
+      }
+      return `<div class="${cls}" data-i="${i}">${esc(opt)}</div>`;
+    }).join('');
+    area.innerHTML = `
+      <div class="card">${header}${flipped ? '' : '<div class="hint">Chọn nghĩa đúng</div>'}</div>
+      <div class="options">${optsHtml}</div>
+      ${flipped ? gradeButtons() : ''}
+    `;
+    if(!flipped){
+      document.querySelectorAll('.opt').forEach(el=>{
+        el.onclick = () => {
+          selectedIdx = Number(el.dataset.i);
+          flipped = true;
+          render();
+        };
+      });
+    } else {
+      bindGrades();
+    }
+  } else {
+    const body = flipped
+      ? `${header}<div class="meaning">${esc(current.meaning)}</div>`
+      : `${header}<div class="hint">Chạm để xem nghĩa</div>`;
+    area.innerHTML = `
+      <div class="card" id="cardEl">${body}</div>
+      ${flipped ? gradeButtons() : ''}
+    `;
+    document.getElementById('cardEl').onclick = () => {
+      if(!flipped){ flipped = true; render(); }
+    };
+    if(flipped) bindGrades();
+  }
+}
+
+let currentOptions = [], selectedIdx = -1;
+
+function buildOptions(card){
+  const pool = deck.filter(c => c.meaning !== card.meaning).map(c=>c.meaning);
+  const shuffled = pool.slice().sort(()=>Math.random()-0.5);
+  const distractors = shuffled.slice(0, Math.min(3, shuffled.length));
+  const opts = [card.meaning, ...distractors];
+  return opts.sort(()=>Math.random()-0.5);
+}
+
+function gradeButtons(){
+  return `<div class="grades">
+    <button class="g-again" data-g="again">Lại<br>&lt;5p</button>
+    <button class="g-hard" data-g="hard">Khó<br>12 tiếng</button>
+    <button class="g-good" data-g="good">Tốt<br>36 tiếng</button>
+    <button class="g-easy" data-g="easy">Dễ<br>4 ngày</button>
+  </div>`;
+}
+
+function bindGrades(){
+  document.querySelectorAll('.grades button').forEach(b=>{
+    b.onclick = (e) => { e.stopPropagation(); grade(b.dataset.g); };
+  });
+}
+
+const INTERVALS = { again: 5/1440, hard: 0.5, good: 1.5, easy: 4 }; // days (again = 5 min)
+
+function grade(g){
+  const k = keyFor(current.word);
+  const p = prog[k] || { box: 0 };
+  let days = INTERVALS[g];
+  if(g === 'good' || g === 'easy'){
+    const mult = g === 'easy' ? 2.2 : 1.6;
+    days = (p.lastInterval || days) * (p.box > 0 ? mult : 1);
+    days = Math.max(days, INTERVALS[g]);
+  }
+  prog[k] = {
+    box: g === 'again' ? 0 : (p.box||0) + 1,
+    lastInterval: days,
+    due: Date.now() + days*86400000
+  };
+  saveLS(LS_PROG, prog);
+  current = null;
+  render();
+}
+
+function esc(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function parseTxt(text){
+  const lines = text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const out = [];
+  for(const line of lines){
+    const cols = line.split('\t');
+    if(cols.length < 3){ continue; }
+    // header row detection
+    if(/^(bang|stt|tu_vung|word|từ)/i.test(cols[0])) continue;
+    let word, pos, meaning;
+    if(cols.length >= 5){ word = cols[2]; pos = cols[3]; meaning = cols[4]; }
+    else { word = cols[0]; pos = cols[1]; meaning = cols[2]; }
+    if(word && meaning) out.push({word: word.trim(), pos:(pos||'').trim(), meaning: meaning.trim()});
+  }
+  return out;
+}
+
+document.getElementById('fileInput').addEventListener('change', (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const imported = parseTxt(reader.result);
+    if(imported.length === 0){ alert('Không đọc được dữ liệu hợp lệ từ file.'); return; }
+    const existing = new Set(deck.map(c=>keyFor(c.word)));
+    let added = 0;
+    for(const c of imported){
+      if(!existing.has(keyFor(c.word))){ deck.push(c); existing.add(keyFor(c.word)); added++; }
+    }
+    saveLS(LS_DECK, deck);
+    current = null;
+    render();
+    alert(`Đã nhập ${imported.length} dòng, thêm mới ${added} từ (bỏ qua trùng).`);
+  };
+  reader.readAsText(file, 'UTF-8');
+});
+
+init();
+</script>
+</body>
+</html>
