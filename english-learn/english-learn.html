@@ -48,6 +48,7 @@ input[type=file]{display:none;}
 }
 .word{font-size:30px; font-weight:bold; color:var(--accent);}
 .pos{font-size:15px; font-style:italic; color:var(--accent2); margin-top:4px;}
+.ipa{font-size:18px; font-style:italic; color:var(--accent2); margin-top:4px;}
 .meaning{font-size:24px; font-weight:bold; color:var(--meaning); margin-top:14px;}
 .hint{font-size:13px; color:var(--muted); margin-top:16px;}
 .grades{display:flex; gap:8px; width:100%; max-width:420px; margin-top:14px;}
@@ -84,8 +85,8 @@ input[type=file]{display:none;}
   <div id="cardArea"></div>
   <div class="importbox">
     Định dạng .txt mỗi dòng cách nhau bằng Tab:<br>
-    <b>từ&nbsp;&nbsp;loại_từ&nbsp;&nbsp;nghĩa</b> (3 cột)<br>
-    hoặc 5 cột <b>bảng stt từ loại_từ nghĩa</b> (file đã xuất trước đó). Dòng tiêu đề sẽ tự bỏ qua.
+    <b>từ&nbsp;&nbsp;loại_từ&nbsp;&nbsp;nghĩa;&nbsp;&nbsp;ipa</b> (4 cột)<br>
+    hoặc 6 cột <b>bảng stt từ loại_từ nghĩa ipa</b> (file đã xuất trước đó). Dòng tiêu đề sẽ tự bỏ qua.
   </div>
 </div>
 <script>
@@ -101,23 +102,15 @@ function saveLS(key, val){
 }
 
 const DEFAULT_DECK = [
- ["merchandise","n","hàng hóa"],["exceptional","adj","xuất sắc, đặc biệt"],
- ["resolve","v/n","giải quyết, quyết tâm"],["execute","v","thực hiện, thi hành"],
- ["essential","adj","thiết yếu"],["numerous","adj","nhiều"],
- ["shareholder","n","cổ đông"],["downturn","n","sự suy thoái"],
- ["principal","adj/n","chính, chủ yếu"],["outline","v/n","phác thảo, nêu ý chính"],
- ["appropriate","adj","phù hợp"],["insider","n","người trong cuộc"],
- ["automate","v","tự động hóa"],["critical","adj","then chốt"],
- ["supervisor","n","người giám sát"],["premises","n","cơ sở, khuôn viên"],
- ["accommodate","v","đáp ứng, chứa được"],["thrilled","adj","vô cùng phấn khởi"],
- ["warranty","n","giấy bảo hành"],["substantial","adj","đáng kể"]
+ ["merchandise","n","hàng hóa", "/ˈmərʧənˌdaɪz/"],["exceptional","adj","xuất sắc, đặc biệt", "/ɪkˈsɛpʃənəl/"],
+ ["resolve","v/n","giải quyết, quyết tâm", "/riˈzɑlv/"],["execute","v","thực hiện, thi hành", "/ˈɛksəˌkjut/"],
 ];
 
 function keyFor(w){ return w.toLowerCase().trim(); }
 
 function init(){
   deck = loadLS(LS_DECK, null);
-  if(!deck){ deck = DEFAULT_DECK.map(d=>({word:d[0],pos:d[1],meaning:d[2]})); saveLS(LS_DECK, deck); }
+  if(!deck){ deck = DEFAULT_DECK.map(d=>({word:d[0],pos:d[1],meaning:d[2],ipa:d[3]})); saveLS(LS_DECK, deck); }
   prog = loadLS(LS_PROG, {});
   render();
 }
@@ -162,7 +155,7 @@ function render(){
     flipped = false;
     selectedIdx = -1;
   }
-  const header = `<div class="word">${esc(current.word)} (${esc(current.pos||'')})</div>`;
+  const header = `<div class="word">${esc(current.word)} (${esc(current.pos||'')})</div><div class="ipa">${esc(current.ipa||'')}</div>`;
   document.getElementById('stats').textContent += ` · ${mode === 'quiz' ? 'Trắc nghiệm' : 'Lật thẻ'}`;
 
   if(mode === 'quiz'){
@@ -264,11 +257,11 @@ function parseTxt(text){
     const cols = line.split('\t');
     if(cols.length < 3){ continue; }
     // header row detection
-    if(/^(bang|stt|tu_vung|word|từ)/i.test(cols[0])) continue;
-    let word, pos, meaning;
-    if(cols.length >= 5){ word = cols[2]; pos = cols[3]; meaning = cols[4]; }
-    else { word = cols[0]; pos = cols[1]; meaning = cols[2]; }
-    if(word && meaning) out.push({word: word.trim(), pos:(pos||'').trim(), meaning: meaning.trim()});
+    if(/^(bang|stt|tu_vung|word|từ|ipa)/i.test(cols[0])) continue;
+    let word, pos, meaning, ipa;
+    if(cols.length >= 6){ word = cols[2]; pos = cols[3]; meaning = cols[4]; ipa = cols[5]}
+    else { word = cols[0]; pos = cols[1]; meaning = cols[2]; ipa = cols[5]}
+    if(word && meaning) out.push({word: word.trim(), pos:(pos||'').trim(), meaning: meaning.trim(), ipa: (ipa||'').trim()});
   }
   return out;
 }
