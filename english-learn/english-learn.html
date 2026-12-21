@@ -40,7 +40,13 @@ body{
   font-size:13px; cursor:pointer;
 }
 input[type=file]{display:none;}
-.wrap{width:100%; max-width:480px; padding:10px 16px;}
+.wrap{width:100%; max-width:480px; padding:10px 14px; flex:1; display:flex; flex-direction:column;}
+.masteredbar{width:100%; display: flex; justify-content: space-between; align-items: center; color:var(--muted); margin-top: 4px;}
+.masteredbar button{background: none; border: 1px solid var(--border); border-radius: 6px; padding:4px 8px; color:var(--muted); cursor: pointer;}
+.masteredbar button:hover{border-color: var(--border);}
+.boxbar{margin-top: 12px; display: flex; column-gap: 12px; align-items: center;}
+.boxbar select{border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; background: var(--card); color: var(--text);}
+.boxbar button{background: none; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; color: var(--muted); cursor: pointer;}
 .card{
   width:100%; max-width:420px; min-height:220px; background:var(--card); border:4px dashed var(--border);
   border-radius:16px; display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -70,6 +76,7 @@ input[type=file]{display:none;}
 #cardArea{
     width: 100%;
 }
+.streak{margin-top: 8px;}
 </style>
 </head>
 <body>
@@ -77,11 +84,18 @@ input[type=file]{display:none;}
   <div class="stats" id="stats">Đang tải...</div>
   <div style="display:flex; gap:6px;">
     <button class="btn-small" id="modeBtn">Chế độ</button>
+    <button class="btn-small" id="thresholdBtn">Ngưỡng thuộc</button>
     <label class="btn-small" for="fileInput">Nhập .txt</label>
     <input type="file" id="fileInput" accept=".txt,.csv">
   </div>
 </div>
 <div class="wrap">
+  <div class="masteredbar">
+    <span id="masteredStat">Đã thuộc: 0</span>
+    <button id="cramBtn">Ôn tất cả</button>
+    <button id="resetMasteredBtn">Đặt lại từ đã thuộc</button>
+  </div>
+  <div class="boxbar" id="boxBar"></div>
   <div id="cardArea"></div>
   <div class="importbox">
     Định dạng .txt mỗi dòng cách nhau bằng Tab:<br>
@@ -102,25 +116,51 @@ function saveLS(key, val){
 }
 
 const DEFAULT_DECK = [
- ["merchandise","n","hàng hóa", "/ˈmərʧənˌdaɪz/"],["exceptional","adj","xuất sắc, đặc biệt", "/ɪkˈsɛpʃənəl/"],
- ["resolve","v/n","giải quyết, quyết tâm", "/riˈzɑlv/"],["execute","v","thực hiện, thi hành", "/ˈɛksəˌkjut/"],
+ ["merchandise","n","hàng hóa","/ˌmɝːtʃənˈdaɪz/"],["exceptional","adj","xuất sắc, đặc biệt","/ɪkˈsɛpʃənəl/"],
+ ["resolve","v/n","giải quyết, quyết tâm","/riˈzɑːlv/"],["execute","v","thực hiện, thi hành","/ˈɛksəˌkjut/"],
+ ["essential","adj","thiết yếu","/ɪˈsɛnʃəl/"],["numerous","adj","nhiều","/ˈnuːmərəs/"],
+ ["shareholder","n","cổ đông","/ˈʃɛrˌhoʊldər/"],["downturn","n","sự suy thoái","/ˈdaʊntɝːn/"],
+ ["principal","adj/n","chính, chủ yếu","/ˈprɪnsəpəl/"],["outline","v/n","phác thảo, nêu ý chính","/ˈaʊtˌlaɪn/"],
+ ["appropriate","adj","phù hợp","/əˈproʊpriət/"],["insider","n","người trong cuộc","/ˈɪnˌsaɪdər/"],
+ ["automate","v","tự động hóa","/ˈɔːtəˌmeɪt/"],["critical","adj","then chốt","/ˈkrɪtɪkəl/"],
+ ["supervisor","n","người giám sát","/ˈsuːpərˌvaɪzər/"],["premises","n","cơ sở, khuôn viên","/ˈprɛməsəz/"],
+ ["accommodate","v","đáp ứng, chứa được","/əˈkɑːməˌdeɪt/"],["thrilled","adj","vô cùng phấn khởi","/θrɪld/"],
+ ["warranty","n","giấy bảo hành","/ˈwɔːrənti/"],["substantial","adj","đáng kể","/səbˈstænʃəl/"]
 ];
 
 function keyFor(w){ return w.toLowerCase().trim(); }
 
 function init(){
   deck = loadLS(LS_DECK, null);
-  if(!deck){ deck = DEFAULT_DECK.map(d=>({word:d[0],pos:d[1],meaning:d[2],ipa:d[3]})); saveLS(LS_DECK, deck); }
+  if(!deck){ deck = DEFAULT_DECK.map(d=>({word:d[0],pos:d[1],meaning:d[2],ipa:d[3]||''})); saveLS(LS_DECK, deck); }
   prog = loadLS(LS_PROG, {});
   render();
 }
 
-function dueCards(){
+let threshold = loadLS('fc_threshold_v1', 3);
+let cramMode = false;
+let box = loadLS('fc_box_v1', null); // null, or {size:N, words:[keys]}
+
+function allDueCards(){
   const now = Date.now();
   return deck.filter(c => {
     const p = prog[keyFor(c.word)];
+    if(p && p.mastered) return false;
     return !p || p.due <= now;
   });
+}
+
+function dueCards(){
+  if(cramMode) return deck.slice();
+  if(box && box.words.length > 0){
+    const keySet = new Set(box.words);
+    return deck.filter(c => keySet.has(keyFor(c.word)));
+  }
+  return allDueCards();
+}
+
+function masteredCount(){
+  return Object.values(prog).filter(p => p.mastered).length;
 }
 
 let current = null, flipped = false;
@@ -134,6 +174,77 @@ function toggleMode(){
 }
 document.getElementById('modeBtn').onclick = toggleMode;
 
+document.getElementById('thresholdBtn').onclick = () => {
+  const input = prompt('Sau bao nhiêu lần liên tiếp chọn "Tốt"/"Dễ" thì đánh dấu một từ là đã thuộc?', threshold);
+  if(input === null) return;
+  const n = parseInt(input, 10);
+  if(!isNaN(n) && n > 0){
+    threshold = n;
+    saveLS('fc_threshold_v1', threshold);
+    render();
+  }
+};
+
+document.getElementById('cramBtn').onclick = () => {
+  cramMode = !cramMode;
+  document.getElementById('cramBtn').textContent = cramMode ? 'Thoát ôn tất cả' : 'Ôn tất cả';
+  current = null; flipped = false; selectedIdx = -1;
+  render();
+};
+
+document.getElementById('resetMasteredBtn').onclick = () => {
+  const n = masteredCount();
+  if(n === 0){ alert('Chưa có từ nào được đánh dấu đã thuộc.'); return; }
+  if(!confirm(`Đặt lại ${n} từ đã thuộc về trạng thái cần ôn?`)) return;
+  for(const k in prog){ if(prog[k].mastered){ delete prog[k]; } }
+  saveLS(LS_PROG, prog);
+  current = null;
+  render();
+};
+
+function startBox(size){
+  const pool = allDueCards();
+  const shuffled = pool.slice().sort(()=>Math.random()-0.5);
+  const picked = shuffled.slice(0, Math.min(size, shuffled.length));
+  box = { size, words: picked.map(c=>keyFor(c.word)) };
+  saveLS('fc_box_v1', box);
+  current = null; flipped = false; selectedIdx = -1;
+  render();
+}
+
+function cancelBox(){
+  box = null;
+  saveLS('fc_box_v1', null);
+  current = null; flipped = false; selectedIdx = -1;
+  render();
+}
+
+function renderBoxBar(){
+  const bar = document.getElementById('boxBar');
+  if(cramMode){ bar.innerHTML = ''; return; }
+  if(box){
+    bar.innerHTML = `
+      <span>Hộp: còn ${box.words.length}/${box.size} từ</span>
+      <button id="cancelBoxBtn">Thoát hộp</button>
+    `;
+    document.getElementById('cancelBoxBtn').onclick = cancelBox;
+  } else {
+    bar.innerHTML = `
+      <span>Hộp ngẫu nhiên:</span>
+      <select id="boxSizeSel">
+        <option value="10" selected>10 từ</option>
+        <option value="20">20 từ</option>
+        <option value="30">30 từ</option>
+      </select>
+      <button id="startBoxBtn">Bắt đầu</button>
+    `;
+    document.getElementById('startBoxBtn').onclick = () => {
+      const size = parseInt(document.getElementById('boxSizeSel').value, 10);
+      startBox(size);
+    };
+  }
+}
+
 function pickCard(){
   const due = dueCards();
   if(due.length === 0) return null;
@@ -142,9 +253,25 @@ function pickCard(){
 
 function render(){
   const area = document.getElementById('cardArea');
+  renderBoxBar();
   const due = dueCards();
-  document.getElementById('stats').textContent =
-    `Tổng: ${deck.length} · Cần ôn: ${due.length}`;
+  document.getElementById('stats').textContent = cramMode
+    ? `Tổng: ${deck.length} · Đang ôn tất cả (bỏ qua lịch)`
+    : `Tổng: ${deck.length} · Cần ôn: ${allDueCards().length}`;
+  document.getElementById('masteredStat').textContent = `Đã thuộc: ${masteredCount()} (ngưỡng: ${threshold} lần)`;
+
+  if(!cramMode && box && box.words.length === 0){
+    area.innerHTML = `
+      <div class="boxdone">
+        Xong! Bạn đã hoàn thành hộp ${box.size} từ hôm nay.<br><br>
+        <button class="btn-small" id="newBoxBtn">Luyện hộp mới</button>
+        <button class="btn-small" id="exitToNormalBtn">Ôn bình thường (toàn bộ)</button>
+      </div>`;
+    document.getElementById('newBoxBtn').onclick = () => { box = null; saveLS('fc_box_v1', null); render(); };
+    document.getElementById('exitToNormalBtn').onclick = cancelBox;
+    current = null;
+    return;
+  }
   if(due.length === 0){
     area.innerHTML = '<div class="empty">Không còn thẻ nào đến hạn ôn.<br>Quay lại sau hoặc nhập thêm từ vựng.</div>';
     current = null;
@@ -155,7 +282,8 @@ function render(){
     flipped = false;
     selectedIdx = -1;
   }
-  const header = `<div class="word">${esc(current.word)} (${esc(current.pos||'')})</div><div class="ipa">${esc(current.ipa||'')}</div>`;
+  const curStreak = (prog[keyFor(current.word)] && prog[keyFor(current.word)].streak) || 0;
+  const header = `<div class="word">${esc(current.word)} (${esc(current.pos||'')})</div>${current.ipa ? `<div class="ipa">${esc(current.ipa)}</div>` : ''}<div class="streak">Chuỗi đúng: ${curStreak}/${threshold}</div>`;
   document.getElementById('stats').textContent += ` · ${mode === 'quiz' ? 'Trắc nghiệm' : 'Lật thẻ'}`;
 
   if(mode === 'quiz'){
@@ -213,9 +341,9 @@ function buildOptions(card){
 function gradeButtons(){
   return `<div class="grades">
     <button class="g-again" data-g="again">Lại<br>&lt;5p</button>
-    <button class="g-hard" data-g="hard">Khó<br>12 tiếng</button>
-    <button class="g-good" data-g="good">Tốt<br>36 tiếng</button>
-    <button class="g-easy" data-g="easy">Dễ<br>4 ngày</button>
+    <button class="g-hard" data-g="hard">Khó<br>6h</button>
+    <button class="g-good" data-g="good">Tốt<br>1 ngày</button>
+    <button class="g-easy" data-g="easy">Dễ<br>2 ngày</button>
   </div>`;
 }
 
@@ -225,25 +353,44 @@ function bindGrades(){
   });
 }
 
-const INTERVALS = { again: 5/1440, hard: 0.5, good: 1.5, easy: 4 }; // days (again = 5 min)
+const INTERVALS = { again: 5/1440, hard: 0.25, good: 1, easy: 2 }; // days (again = 5 min, hard = 6h, good = 1 day, easy = 2 days — tuned for 2-week exam prep)
 
 function grade(g){
+  const wordText = current.word;
   const k = keyFor(current.word);
-  const p = prog[k] || { box: 0 };
+  const p = prog[k] || { box: 0, streak: 0 };
   let days = INTERVALS[g];
   if(g === 'good' || g === 'easy'){
     const mult = g === 'easy' ? 2.2 : 1.6;
     days = (p.lastInterval || days) * (p.box > 0 ? mult : 1);
     days = Math.max(days, INTERVALS[g]);
   }
+  let streak = p.streak || 0;
+  if(g === 'again'){ streak = 0; }
+  else if(g === 'good' || g === 'easy'){ streak += 1; }
+  // 'hard' leaves streak unchanged (still progressing, not reset, not counted yet)
+
+  const mastered = streak >= threshold;
+
   prog[k] = {
     box: g === 'again' ? 0 : (p.box||0) + 1,
+    streak,
+    mastered,
     lastInterval: days,
     due: Date.now() + days*86400000
   };
   saveLS(LS_PROG, prog);
+
+  if(!cramMode && box && (g === 'good' || g === 'easy')){
+    box.words = box.words.filter(w => w !== k);
+    saveLS('fc_box_v1', box);
+  }
+
   current = null;
   render();
+  if(mastered){
+    setTimeout(()=> alert(`"${wordText}" đã được đánh dấu là đã thuộc! Sẽ không hiện lại trừ khi bạn reset.`), 50);
+  }
 }
 
 function esc(s){
@@ -257,11 +404,13 @@ function parseTxt(text){
     const cols = line.split('\t');
     if(cols.length < 3){ continue; }
     // header row detection
-    if(/^(bang|stt|tu_vung|word|từ|ipa)/i.test(cols[0])) continue;
-    let word, pos, meaning, ipa;
-    if(cols.length >= 6){ word = cols[2]; pos = cols[3]; meaning = cols[4]; ipa = cols[5]}
-    else { word = cols[0]; pos = cols[1]; meaning = cols[2]; ipa = cols[5]}
-    if(word && meaning) out.push({word: word.trim(), pos:(pos||'').trim(), meaning: meaning.trim(), ipa: (ipa||'').trim()});
+    if(/^(bang|stt|tu_vung|word|từ)/i.test(cols[0])) continue;
+    let word, pos, meaning, ipaVal = '';
+    if(cols.length >= 6){ word = cols[2]; pos = cols[3]; meaning = cols[4]; ipaVal = cols[5]; }
+    else if(cols.length === 5){ word = cols[2]; pos = cols[3]; meaning = cols[4]; }
+    else if(cols.length === 4){ word = cols[0]; pos = cols[1]; meaning = cols[2]; ipaVal = cols[3]; }
+    else { word = cols[0]; pos = cols[1]; meaning = cols[2]; }
+    if(word && meaning) out.push({word: word.trim(), pos:(pos||'').trim(), meaning: meaning.trim(), ipa:(ipaVal||'').trim()});
   }
   return out;
 }
