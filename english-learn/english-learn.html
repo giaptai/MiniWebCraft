@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>Flashcard Từ Vựng</title>
-<meta name="claude:search" content="Ứng dụng flashcard học từ vựng tiếng Anh: chạm vào thẻ để lật xem nghĩa, chọn mức độ nhớ (Lại/Khó/Tốt/Dễ) theo kiểu lặp lại ngắt quãng, cho phép nhập hàng loạt từ vựng từ file .txt. Dùng được offline, lưu tiến độ trên máy.">
+<meta name="claude:search" content="Ứng dụng flashcard học từ vựng tiếng Anh: chạm vào thẻ để lật xem nghĩa, chọn mức độ nhớ (Lại/Khó/Tốt/Dễ) theo kiểu lặp lại ngắt quãng, có chế độ trắc nghiệm, lật thẻ và gõ từ (nhìn nghĩa đoán từ tiếng Anh với gợi ý phiên âm), cho phép nhập hàng loạt từ vựng từ file .txt. Dùng được offline, lưu tiến độ trên máy.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{
@@ -77,13 +77,26 @@ input[type=file]{display:none;}
     width: 100%;
 }
 .streak{margin-top: 8px;}
+.blank{font-size:26px; font-family:monospace; letter-spacing:3px; color:var(--accent); margin-top:14px; word-break:break-all;}
+.hintBtn{margin-top:10px; background:none; border:1px solid var(--border); border-radius:6px; padding:5px 10px; font-size:12px; color:var(--muted); cursor:pointer;}
+.hintReveal{display:none; margin-top:6px; font-size:16px; color:var(--muted);}
+.hintReveal.show{display:block;}
+.typeRow{display:flex; gap:8px; width:100%; max-width:420px; margin-top:14px;}
+.typeRow input{flex:1; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-size:16px;}
+.typeRow button{background:var(--accent2); color:#fff; border:none; border-radius:8px; padding:10px 14px; font-size:14px; cursor:pointer;}
+.typeResult{margin-top:12px; font-size:16px; font-weight:bold;}
+.typeResult.ok{color:#2e7d32;} .typeResult.bad{color:#c62828;}
 </style>
 </head>
 <body>
 <div class="topbar">
   <div class="stats" id="stats">Đang tải...</div>
-  <div style="display:flex; gap:6px;">
-    <button class="btn-small" id="modeBtn">Chế độ</button>
+  <div style="display:flex; gap:6px; align-items:center;">
+    <select class="btn-small" id="modeSel" style="cursor:pointer;">
+      <option value="quiz">Trắc nghiệm</option>
+      <option value="flip">Lật thẻ</option>
+      <option value="type">Gõ từ</option>
+    </select>
     <button class="btn-small" id="thresholdBtn">Ngưỡng thuộc</button>
     <label class="btn-small" for="fileInput">Nhập .txt</label>
     <input type="file" id="fileInput" accept=".txt,.csv">
@@ -164,15 +177,21 @@ function masteredCount(){
 }
 
 let current = null, flipped = false;
-let mode = loadLS('fc_mode_v1', 'quiz'); // 'quiz' or 'flip'
+const MODES = ['quiz', 'flip', 'type'];
+const MODE_LABELS = { quiz: 'Trắc nghiệm', flip: 'Lật thẻ', type: 'Gõ từ' };
+let mode = loadLS('fc_mode_v1', 'quiz');
+if(!MODES.includes(mode)) mode = 'quiz';
 
-function toggleMode(){
-  mode = mode === 'quiz' ? 'flip' : 'quiz';
+function setMode(newMode){
+  if(!MODES.includes(newMode)) return;
+  mode = newMode;
   saveLS('fc_mode_v1', mode);
-  flipped = false; selectedIdx = -1;
+  flipped = false; selectedIdx = -1; showHint = false;
   render();
 }
-document.getElementById('modeBtn').onclick = toggleMode;
+const modeSel = document.getElementById('modeSel');
+modeSel.value = mode;
+modeSel.onchange = () => setMode(modeSel.value);
 
 document.getElementById('thresholdBtn').onclick = () => {
   const input = prompt('Sau bao nhiêu lần liên tiếp chọn "Tốt"/"Dễ" thì đánh dấu một từ là đã thuộc?', threshold);
@@ -251,6 +270,19 @@ function pickCard(){
   return due[Math.floor(Math.random()*due.length)];
 }
 
+function toBlank(word){
+  // split into space-separated segments (handles phrasal verbs / phrases)
+  return word.split(' ').map(seg => {
+    const blanked = seg.split('').map(ch => /[a-zA-Z]/.test(ch) ? '_' : ch).join('');
+    const letterCount = (seg.match(/[a-zA-Z]/g) || []).length;
+    return `${blanked}(${letterCount})`;
+  }).join(' ');
+}
+
+let showHint = false;
+let typeResult = null; // null | 'ok' | 'bad'
+let typedAnswer = '';
+
 function render(){
   const area = document.getElementById('cardArea');
   renderBoxBar();
@@ -281,10 +313,12 @@ function render(){
     current = pickCard();
     flipped = false;
     selectedIdx = -1;
+    showHint = false;
+    typeResult = null;
   }
   const curStreak = (prog[keyFor(current.word)] && prog[keyFor(current.word)].streak) || 0;
   const header = `<div class="word">${esc(current.word)} (${esc(current.pos||'')})</div>${current.ipa ? `<div class="ipa">${esc(current.ipa)}</div>` : ''}<div class="streak">Chuỗi đúng: ${curStreak}/${threshold}</div>`;
-  document.getElementById('stats').textContent += ` · ${mode === 'quiz' ? 'Trắc nghiệm' : 'Lật thẻ'}`;
+  document.getElementById('stats').textContent += ` · ${MODE_LABELS[mode]}`;
 
   if(mode === 'quiz'){
     if(!flipped) currentOptions = buildOptions(current);
@@ -313,7 +347,7 @@ function render(){
     } else {
       bindGrades();
     }
-  } else {
+  } else if(mode === 'flip'){
     const body = flipped
       ? `${header}<div class="meaning">${esc(current.meaning)}</div>`
       : `${header}<div class="hint">Chạm để xem nghĩa</div>`;
@@ -325,7 +359,58 @@ function render(){
       if(!flipped){ flipped = true; render(); }
     };
     if(flipped) bindGrades();
+  } else {
+    // mode === 'type'
+    const blank = toBlank(current.word);
+    const meaningHeader = `<div class="meaning">${esc(current.meaning)} (${esc(current.pos||'')}):</div>`;
+    if(!flipped){
+      area.innerHTML = `
+        <div class="card">
+          ${meaningHeader}
+          <div class="blank">${esc(blank)}</div>
+          ${current.ipa ? `<button class="hintBtn" id="hintBtn">${showHint ? 'Ẩn gợi ý' : 'Gợi ý phiên âm'}</button><div class="hintReveal${showHint ? ' show' : ''}" id="hintReveal">${esc(current.ipa)}</div>` : ''}
+        </div>
+        <div class="typeRow">
+          <input type="text" id="typeInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Gõ từ tiếng Anh...">
+          <button id="checkBtn">Kiểm tra</button>
+        </div>
+      `;
+      const input = document.getElementById('typeInput');
+      input.focus();
+      input.addEventListener('keydown', (e) => { if(e.key === 'Enter') doCheck(); });
+      document.getElementById('checkBtn').onclick = doCheck;
+      const hintBtn = document.getElementById('hintBtn');
+      if(hintBtn){
+        hintBtn.onclick = () => {
+          showHint = !showHint;
+          hintBtn.textContent = showHint ? 'Ẩn gợi ý' : 'Gợi ý phiên âm';
+          document.getElementById('hintReveal').classList.toggle('show', showHint);
+        };
+      }
+    } else {
+      area.innerHTML = `
+        <div class="card">
+          ${meaningHeader}
+          <div class="word">${esc(current.word)}</div>
+          ${current.ipa ? `<div class="ipa">${esc(current.ipa)}</div>` : ''}
+          <div class="typeResult ${typeResult}">${typeResult === 'ok' ? 'Chính xác!' : 'Chưa đúng.'}</div>
+          ${typeResult === 'bad' ? `<div class="hint">Bạn đã gõ: “${esc(typedAnswer) || '(để trống)'}”</div>` : ''}
+        </div>
+        ${gradeButtons()}
+      `;
+      bindGrades();
+    }
   }
+}
+
+function doCheck(){
+  const input = document.getElementById('typeInput');
+  typedAnswer = (input.value || '').trim();
+  const typed = typedAnswer.toLowerCase();
+  const correct = current.word.trim().toLowerCase();
+  typeResult = (typed === correct) ? 'ok' : 'bad';
+  flipped = true;
+  render();
 }
 
 let currentOptions = [], selectedIdx = -1;
